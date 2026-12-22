@@ -193,15 +193,55 @@ class CreateRolesTests(TestCase):
         mgr_perms = _codenames(mgr)
         self.assertTrue(
             {
+                "can_submit",
                 "can_review",
-                "can_approve",
-                "can_reject",
-                "can_committee_recommend",
-                "can_undersecretary_recommend",
                 "add_applicationtype",
                 "view_applicationtype",
             }
             <= mgr_perms
+        )
+        self.assertFalse(
+            mgr_perms
+            & {
+                "can_committee_recommend",
+                "can_undersecretary_recommend",
+                "can_approve",
+                "can_reject",
+            }
+        )
+
+        committee = Group.objects.get(name="committee")
+        undersecretary = Group.objects.get(name="undersecretary")
+        minister = Group.objects.get(name="minister")
+
+        committee_perms = _codenames(committee)
+        self.assertTrue(
+            {"view_application", "change_application", "can_committee_recommend", "view_company", "view_agreement"}
+            <= committee_perms
+        )
+        self.assertFalse(
+            committee_perms
+            & {"can_submit", "can_review", "can_undersecretary_recommend", "can_approve", "can_reject"}
+        )
+
+        undersecretary_perms = _codenames(undersecretary)
+        self.assertTrue(
+            {"view_application", "change_application", "can_undersecretary_recommend", "view_company", "view_agreement"}
+            <= undersecretary_perms
+        )
+        self.assertFalse(
+            undersecretary_perms
+            & {"can_submit", "can_review", "can_committee_recommend", "can_approve", "can_reject"}
+        )
+
+        minister_perms = _codenames(minister)
+        self.assertTrue(
+            {"view_application", "change_application", "can_approve", "can_reject", "view_company", "view_agreement"}
+            <= minister_perms
+        )
+        self.assertFalse(
+            minister_perms
+            & {"can_submit", "can_review", "can_committee_recommend", "can_undersecretary_recommend"}
         )
 
         # old data_entry group is no longer created

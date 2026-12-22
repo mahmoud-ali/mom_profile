@@ -12,6 +12,7 @@ from .workflow import (
     ApplicationStatus,
     ENTRY_FIELD_NAMES,
     FINAL_DECISION_STATUSES,
+    OPTIONAL_ENTRY_FIELD_NAMES,
     entry_fields_for,
 )
 
@@ -104,6 +105,7 @@ def build_application_form(app_type, instance=None):
                     "notes",
                     "committee_recommendation",
                     "committee_recommendation_notes",
+                    "committee_attachment",
                     "undersecretary_recommendation",
                     "undersecretary_recommendation_notes",
                     "minister_decision",
@@ -184,7 +186,9 @@ def build_application_form(app_type, instance=None):
         for name in ENTRY_FIELD_NAMES:
             visible = name in entry_fields
             self.fields[name].disabled = not visible
-            self.fields[name].required = visible
+            self.fields[name].required = (
+                visible and name not in OPTIONAL_ENTRY_FIELD_NAMES
+            )
         # Restrict the type list to the agreement's company type AND contract type.
         agreement = None
         if self.instance and self.instance.agreement_id:

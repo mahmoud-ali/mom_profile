@@ -91,6 +91,12 @@ class WorkflowTests(TestCase):
         assign_role(cls.entry, "technical_data_entry", company_types=["exploration"])
         cls.manager = User.objects.create_user(username="manager1", password="x")
         cls.manager.groups.add(Group.objects.get(name="manager"))
+        cls.committee = User.objects.create_user(username="committee1", password="x")
+        cls.committee.groups.add(Group.objects.get(name="committee"))
+        cls.undersecretary = User.objects.create_user(username="undersecretary1", password="x")
+        cls.undersecretary.groups.add(Group.objects.get(name="undersecretary"))
+        cls.minister = User.objects.create_user(username="minister1", password="x")
+        cls.minister.groups.add(Group.objects.get(name="minister"))
         cls.company = Company.objects.create(
             name_ar="شركة الاختبار", company_type=CompanyType.EXPLORATION
         )
@@ -118,33 +124,54 @@ class WorkflowTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         # the final decision must pass through the two recommendation stages
         with self.assertRaises(PermissionDenied):
-            app.transition_status(ApplicationStatus.APPROVED, self.manager)
+            app.transition_status(ApplicationStatus.APPROVED, self.minister)
+        # manager cannot perform committee/undersecretary/minister steps
+        with self.assertRaises(PermissionDenied):
+            app.transition_status(
+                ApplicationStatus.COMMITTEE_RECOMMENDATION,
+                self.manager,
+                recommendation=Recommendation.RECOMMENDED,
+            )
 
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
             notes="توافق اللجنة",
         )
         self.assertEqual(app.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
         self.assertEqual(app.committee_recommendation, Recommendation.RECOMMENDED)
         self.assertEqual(app.committee_recommendation_notes, "توافق اللجنة")
-        self.assertEqual(app.committee_recommended_by, self.manager)
+        self.assertEqual(app.committee_recommended_by, self.committee)
         self.assertIsNotNone(app.committee_recommended_at)
+
+        with self.assertRaises(PermissionDenied):
+            app.transition_status(
+                ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
+                self.committee,
+                recommendation=Recommendation.RECOMMENDED,
+            )
 
         app.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.RECOMMENDED,
         )
         self.assertEqual(app.status, ApplicationStatus.UNDERSECRETARY_RECOMMENDATION)
         self.assertEqual(app.undersecretary_recommendation, Recommendation.RECOMMENDED)
-        self.assertEqual(app.undersecretary_recommended_by, self.manager)
+        self.assertEqual(app.undersecretary_recommended_by, self.undersecretary)
         self.assertIsNotNone(app.undersecretary_recommended_at)
         # the committee decision is carried through, not wiped
         self.assertEqual(app.committee_recommendation, Recommendation.RECOMMENDED)
 
-        app.transition_status(ApplicationStatus.APPROVED, self.manager, minister_decision="قرار بالموافقة")
+        with self.assertRaises(PermissionDenied):
+            app.transition_status(
+                ApplicationStatus.APPROVED,
+                self.undersecretary,
+                minister_decision="قرار بالموافقة",
+            )
+
+        app.transition_status(ApplicationStatus.APPROVED, self.minister, minister_decision="قرار بالموافقة")
         self.assertEqual(app.status, ApplicationStatus.APPROVED)
         self.assertEqual(app.minister_decision, "قرار بالموافقة")
         events = TechnicalEvent.objects.filter(application=app)
@@ -152,7 +179,7 @@ class WorkflowTests(TestCase):
         self.assertEqual(events.first().event_type, "work_plan")
         self.assertEqual(events.first().agreement, self.agreement)
 
-        app.transition_status(ApplicationStatus.APPROVED, self.manager)  # idempotent
+        app.transition_status(ApplicationStatus.APPROVED, self.minister)  # idempotent
         self.assertEqual(TechnicalEvent.objects.filter(application=app).count(), 1)
 
     def test_technical_data_entry_cannot_approve(self):
@@ -181,16 +208,16 @@ class WorkflowTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.NOT_RECOMMENDED,
         )
         app.transition_status(
-            ApplicationStatus.REJECTED, self.manager, minister_decision="الرفض لعدم اكتمال المستندات"
+            ApplicationStatus.REJECTED, self.minister, minister_decision="الرفض لعدم اكتمال المستندات"
         )
         self.assertEqual(app.status, ApplicationStatus.REJECTED)
         self.assertEqual(TechnicalEvent.objects.filter(application=app).count(), 0)
@@ -225,16 +252,16 @@ class WorkflowTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         with self.assertRaises(PermissionDenied):
             app.transition_status(
-                ApplicationStatus.COMMITTEE_RECOMMENDATION, self.manager
+                ApplicationStatus.COMMITTEE_RECOMMENDATION, self.committee
             )
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         with self.assertRaises(PermissionDenied):
             app.transition_status(
-                ApplicationStatus.UNDERSECRETARY_RECOMMENDATION, self.manager
+                ApplicationStatus.UNDERSECRETARY_RECOMMENDATION, self.undersecretary
             )
 
     def test_minister_decision_is_mandatory(self):
@@ -243,18 +270,18 @@ class WorkflowTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.RECOMMENDED,
         )
         with self.assertRaises(PermissionDenied):
-            app.transition_status(ApplicationStatus.APPROVED, self.manager)
+            app.transition_status(ApplicationStatus.APPROVED, self.minister)
         app.transition_status(
-            ApplicationStatus.APPROVED, self.manager, minister_decision="موافقة الوزير"
+            ApplicationStatus.APPROVED, self.minister, minister_decision="موافقة الوزير"
         )
         self.assertEqual(app.minister_decision, "موافقة الوزير")
         self.assertIsNotNone(app.reviewed_at)
@@ -268,16 +295,16 @@ class WorkflowTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
-            ApplicationStatus.APPROVED, self.manager, minister_decision="تمديد مقبول"
+            ApplicationStatus.APPROVED, self.minister, minister_decision="تمديد مقبول"
         )
         event = LegalEvent.objects.get(application=app)
         self.assertEqual(event.event_type, "extension")
@@ -393,6 +420,12 @@ class DynamicFormTests(TestCase):
 
         manager = AuthUser.objects.create_user(username="manager2", password="x", is_staff=True)
         manager.groups.add(Group.objects.get(name="manager"))
+        committee = AuthUser.objects.create_user(username="committee2", password="x", is_staff=True)
+        committee.groups.add(Group.objects.get(name="committee"))
+        undersecretary = AuthUser.objects.create_user(username="undersecretary2", password="x", is_staff=True)
+        undersecretary.groups.add(Group.objects.get(name="undersecretary"))
+        minister = AuthUser.objects.create_user(username="minister2", password="x", is_staff=True)
+        minister.groups.add(Group.objects.get(name="minister"))
         app = self._create_draft(self.work_plan)
         change_url = reverse("admin:applications_application_change", args=[app.pk])
         base = {
@@ -407,12 +440,13 @@ class DynamicFormTests(TestCase):
         self.client.post(change_url, {**base, "status": ApplicationStatus.DRAFT, "_submit_app": "تأكيد"})
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.SUBMITTED)
-        # manager processes, then records the two recommendations, then approves
+        # manager processes, committee & undersecretary recommend, minister approves
         client = Client()
         client.force_login(manager)
         client.post(change_url, {**base, "status": ApplicationStatus.UNDER_PROCESSING, "_save": "حفظ"})
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.UNDER_PROCESSING)
+        client.force_login(committee)
         client.post(
             change_url,
             {
@@ -427,7 +461,8 @@ class DynamicFormTests(TestCase):
         self.assertEqual(app.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
         self.assertEqual(app.committee_recommendation, "recommended")
         self.assertEqual(app.committee_recommendation_notes, "توافق اللجنة")
-        self.assertEqual(app.committee_recommended_by, manager)
+        self.assertEqual(app.committee_recommended_by, committee)
+        client.force_login(undersecretary)
         client.post(
             change_url,
             {
@@ -441,7 +476,8 @@ class DynamicFormTests(TestCase):
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.UNDERSECRETARY_RECOMMENDATION)
         self.assertEqual(app.undersecretary_recommendation, "recommended")
-        self.assertEqual(app.undersecretary_recommended_by, manager)
+        self.assertEqual(app.undersecretary_recommended_by, undersecretary)
+        client.force_login(minister)
         response = client.post(
             change_url,
             {
@@ -907,6 +943,12 @@ class TransitionAndKpiTests(TestCase):
         assign_role(cls.entry, "technical_data_entry", company_types=["exploration"])
         cls.manager = User.objects.create_user(username="tmanager", password="x")
         cls.manager.groups.add(Group.objects.get(name="manager"))
+        cls.committee = User.objects.create_user(username="tcommittee", password="x")
+        cls.committee.groups.add(Group.objects.get(name="committee"))
+        cls.undersecretary = User.objects.create_user(username="tundersecretary", password="x")
+        cls.undersecretary.groups.add(Group.objects.get(name="undersecretary"))
+        cls.minister = User.objects.create_user(username="tminister", password="x")
+        cls.minister.groups.add(Group.objects.get(name="minister"))
         cls.company = Company.objects.create(
             name_ar="شركة التحولات", company_type=CompanyType.EXPLORATION
         )
@@ -921,16 +963,16 @@ class TransitionAndKpiTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.transition_status(
-            ApplicationStatus.APPROVED, self.manager, minister_decision="موافقة"
+            ApplicationStatus.APPROVED, self.minister, minister_decision="موافقة"
         )
         app.save()
         return app
@@ -959,7 +1001,7 @@ class TransitionAndKpiTests(TestCase):
             app.transitions.get(to_status=ApplicationStatus.SUBMITTED).user, self.entry
         )
         self.assertEqual(
-            app.transitions.get(to_status=ApplicationStatus.APPROVED).user, self.manager
+            app.transitions.get(to_status=ApplicationStatus.APPROVED).user, self.minister
         )
         # duration in state: the anchor has none, real transitions record it
         self.assertIsNone(app.transitions.first().duration_seconds)
@@ -979,16 +1021,16 @@ class TransitionAndKpiTests(TestCase):
         app2.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app2.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app2.transition_status(
             ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
-            self.manager,
+            self.undersecretary,
             recommendation=Recommendation.NOT_RECOMMENDED,
         )
         app2.transition_status(
-            ApplicationStatus.REJECTED, self.manager, minister_decision="رفض"
+            ApplicationStatus.REJECTED, self.minister, minister_decision="رفض"
         )
         app2.save()
 
@@ -999,7 +1041,7 @@ class TransitionAndKpiTests(TestCase):
         self.assertEqual(kpis["approval_rate"], 50.0)
         self.assertEqual(kpis["by_status"].get("معتمد"), 1)
         self.assertEqual(kpis["by_status"].get("مرفوض"), 1)
-        self.assertEqual(kpis["per_user"]["tmanager"]["decided"], 2)
+        self.assertEqual(kpis["per_user"]["tminister"]["decided"], 2)
         # stage durations exist for each worked pair
         self.assertIn(("مسودة", "مؤكد"), kpis["stage_durations"])
         self.assertIn(("مؤكد", "قيد المعالجة"), kpis["stage_durations"])
@@ -1017,7 +1059,7 @@ class TransitionAndKpiTests(TestCase):
         app.transition_status(ApplicationStatus.UNDER_PROCESSING, self.manager)
         app.transition_status(
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         app.save()
@@ -1037,6 +1079,12 @@ class ReadonlyWorkflowTests(TestCase):
         assign_role(cls.entry, "technical_data_entry", company_types=["exploration"])
         cls.manager = User.objects.create_user(username="ro_manager", password="x", is_staff=True)
         cls.manager.groups.add(Group.objects.get(name="manager"))
+        cls.committee = User.objects.create_user(username="ro_committee", password="x", is_staff=True)
+        cls.committee.groups.add(Group.objects.get(name="committee"))
+        cls.undersecretary = User.objects.create_user(username="ro_undersecretary", password="x", is_staff=True)
+        cls.undersecretary.groups.add(Group.objects.get(name="undersecretary"))
+        cls.minister = User.objects.create_user(username="ro_minister", password="x", is_staff=True)
+        cls.minister.groups.add(Group.objects.get(name="minister"))
         cls.company = Company.objects.create(
             name_ar="شركة القراءة فقط", company_type=CompanyType.EXPLORATION
         )
@@ -1155,6 +1203,7 @@ class ReadonlyWorkflowTests(TestCase):
         )
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.UNDER_PROCESSING)
+        client.force_login(self.committee)
         response = client.post(
             change_url,
             {
@@ -1185,6 +1234,7 @@ class ReadonlyWorkflowTests(TestCase):
                 "_save": "حفظ",
             },
         )
+        client.force_login(self.committee)
         client.post(
             change_url,
             {
@@ -1201,10 +1251,11 @@ class ReadonlyWorkflowTests(TestCase):
         self.assertEqual(app.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
         self.assertEqual(app.committee_recommendation, "recommended")
         self.assertEqual(app.committee_recommendation_notes, "توافق اللجنة")
-        self.assertEqual(app.committee_recommended_by, self.manager)
+        self.assertEqual(app.committee_recommended_by, self.committee)
         self.assertIsNotNone(app.committee_recommended_at)
         self.assertIsNone(app.undersecretary_recommendation)
 
+        client.force_login(self.undersecretary)
         client.post(
             change_url,
             {
@@ -1221,7 +1272,7 @@ class ReadonlyWorkflowTests(TestCase):
         self.assertEqual(app.status, ApplicationStatus.UNDERSECRETARY_RECOMMENDATION)
         self.assertEqual(app.undersecretary_recommendation, "not_recommended")
         self.assertEqual(app.undersecretary_recommendation_notes, "متحفظ")
-        self.assertEqual(app.undersecretary_recommended_by, self.manager)
+        self.assertEqual(app.undersecretary_recommended_by, self.undersecretary)
         self.assertIsNotNone(app.undersecretary_recommended_at)
         # the committee decision is carried through, not wiped
         self.assertEqual(app.committee_recommendation, "recommended")
@@ -1315,16 +1366,18 @@ class ReadonlyWorkflowTests(TestCase):
             "minister_decision",
         ):
             self.assertNotIn(f'name="{name}"', html, name)
-        # UNDER_PROCESSING: only the committee fields
+        # UNDER_PROCESSING: only the committee sees committee fields
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.SUBMITTED, "_transition_to": ApplicationStatus.UNDER_PROCESSING, "_save": "حفظ"})
+        client.force_login(self.committee)
         html = client.get(change_url).content.decode("utf-8")
         self.assertIn('name="committee_recommendation"', html)
         self.assertIn('name="committee_recommendation_notes"', html)
         self.assertNotIn('name="undersecretary_recommendation"', html)
         self.assertNotIn('name="minister_decision"', html)
-        # COMMITTEE_RECOMMENDATION: undersecretary fields are entered; the
-        # recorded committee recommendation stays visible (read-only)
+        # COMMITTEE_RECOMMENDATION: undersecretary fields are entered by undersecretary;
+        # the recorded committee recommendation stays visible (read-only)
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.UNDER_PROCESSING, "committee_recommendation": "recommended", "committee_recommendation_notes": "توافق اللجنة", "_transition_to": ApplicationStatus.COMMITTEE_RECOMMENDATION, "_save": "حفظ"})
+        client.force_login(self.undersecretary)
         html = client.get(change_url).content.decode("utf-8")
         self.assertIn('name="undersecretary_recommendation"', html)
         self.assertIn('name="undersecretary_recommendation_notes"', html)
@@ -1333,8 +1386,9 @@ class ReadonlyWorkflowTests(TestCase):
         self.assertTrue(re.search(r'name="committee_recommendation_notes"[^>]*disabled', html))
         self.assertNotIn('name="minister_decision"', html)
         # UNDERSECRETARY_RECOMMENDATION: only the minister's decision text box
-        # is entered; both recorded recommendations stay visible
+        # is entered by minister; both recorded recommendations stay visible
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.COMMITTEE_RECOMMENDATION, "undersecretary_recommendation": "recommended", "undersecretary_recommendation_notes": "موافقة وكيل الوزارة", "_transition_to": ApplicationStatus.UNDERSECRETARY_RECOMMENDATION, "_save": "حفظ"})
+        client.force_login(self.minister)
         html = client.get(change_url).content.decode("utf-8")
         self.assertIn('name="minister_decision"', html)
         self.assertTrue(re.search(r'name="committee_recommendation"[^>]*disabled', html))
@@ -1351,8 +1405,11 @@ class ReadonlyWorkflowTests(TestCase):
         client = Client()
         client.force_login(self.manager)
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.SUBMITTED, "_transition_to": ApplicationStatus.UNDER_PROCESSING, "_save": "حفظ"})
+        client.force_login(self.committee)
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.UNDER_PROCESSING, "committee_recommendation": "recommended", "committee_recommendation_notes": "توافق اللجنة", "_transition_to": ApplicationStatus.COMMITTEE_RECOMMENDATION, "_save": "حفظ"})
+        client.force_login(self.undersecretary)
         client.post(change_url, {**self._base_post(), "status": ApplicationStatus.COMMITTEE_RECOMMENDATION, "undersecretary_recommendation": "recommended", "undersecretary_recommendation_notes": "موافقة وكيل الوزارة", "_transition_to": ApplicationStatus.UNDERSECRETARY_RECOMMENDATION, "_save": "حفظ"})
+        client.force_login(self.minister)
         app.refresh_from_db()
         self.assertEqual(app.status, ApplicationStatus.UNDERSECRETARY_RECOMMENDATION)
         # approving without the minister's decision text is rejected
@@ -1378,6 +1435,96 @@ class ReadonlyWorkflowTests(TestCase):
         self.assertTrue(re.search(r'name="minister_decision"[^>]*disabled', html))
         self.assertIn("موافقة على الخطة", html)
 
+    def test_committee_attachment_visible_readonly_to_undersecretary_and_minister(self):
+        import re
+        import tempfile
+        from django.test import override_settings
+
+        app = self._draft()
+        change_url = self._submit_draft(app)
+        client = Client()
+        client.force_login(self.manager)
+        client.post(
+            change_url,
+            {
+                **self._base_post(),
+                "status": ApplicationStatus.SUBMITTED,
+                "_transition_to": ApplicationStatus.UNDER_PROCESSING,
+                "_save": "حفظ",
+            },
+        )
+        # Committee sees editable attachment input before moving to undersecretary.
+        client.force_login(self.committee)
+        html = client.get(change_url).content.decode("utf-8")
+        self.assertIn('name="committee_attachment"', html)
+        self.assertFalse(re.search(r'name="committee_attachment"[^>]*disabled', html))
+
+        # Non-committee roles at UNDER_PROCESSING do NOT get an editable attachment input.
+        client.force_login(self.undersecretary)
+        html = client.get(change_url).content.decode("utf-8")
+        self.assertNotIn('name="committee_attachment"', html)
+
+        upload = SimpleUploadedFile("report.txt", b"committee report", content_type="text/plain")
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            client.force_login(self.committee)
+            response = client.post(
+                change_url,
+                {
+                    **self._base_post(),
+                    "status": ApplicationStatus.UNDER_PROCESSING,
+                    "committee_recommendation": "recommended",
+                    "committee_recommendation_notes": "مرفق تقرير اللجنة",
+                    "committee_attachment": upload,
+                    "_transition_to": ApplicationStatus.COMMITTEE_RECOMMENDATION,
+                    "_save": "حفظ",
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
+            self.assertTrue(bool(app.committee_attachment))
+            self.assertIn("report", app.committee_attachment.name)
+
+            # Undersecretary sees the attachment read-only with its download link.
+            client.force_login(self.undersecretary)
+            html = client.get(change_url).content.decode("utf-8")
+            self.assertIn(app.committee_attachment.url, html)
+            self.assertTrue(re.search(r'name="committee_attachment"[^>]*disabled', html))
+
+            client.post(
+                change_url,
+                {
+                    **self._base_post(),
+                    "status": ApplicationStatus.COMMITTEE_RECOMMENDATION,
+                    "undersecretary_recommendation": "recommended",
+                    "undersecretary_recommendation_notes": "توصية الوكيل",
+                    "_transition_to": ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
+                    "_save": "حفظ",
+                },
+            )
+            # Minister also sees the attachment read-only with its download link.
+            client.force_login(self.minister)
+            html = client.get(change_url).content.decode("utf-8")
+            self.assertIn(app.committee_attachment.url, html)
+            self.assertTrue(re.search(r'name="committee_attachment"[^>]*disabled', html))
+
+            # Rejecting and returning to draft clears the committee attachment.
+            client.post(
+                change_url,
+                {
+                    **self._base_post(),
+                    "status": ApplicationStatus.UNDERSECRETARY_RECOMMENDATION,
+                    "minister_decision": "رفض لإعادة الدراسة",
+                    "_transition_to": ApplicationStatus.REJECTED,
+                    "_save": "حفظ",
+                },
+            )
+            app.refresh_from_db()
+            app.transition_status(ApplicationStatus.DRAFT, self.entry)
+            app.save()
+            app.refresh_from_db()
+            self.assertFalse(bool(app.committee_attachment))
+
     def _base_post(self):
         return {
             "agreement": self.agreement.pk,
@@ -1397,6 +1544,8 @@ class WorkflowModuleTests(TestCase):
         assign_role(cls.entry, "technical_data_entry", company_types=["exploration"])
         cls.manager = User.objects.create_user(username="wm_manager", password="x")
         cls.manager.groups.add(Group.objects.get(name="manager"))
+        cls.committee = User.objects.create_user(username="wm_committee", password="x")
+        cls.committee.groups.add(Group.objects.get(name="committee"))
         cls.company = Company.objects.create(
             name_ar="شركة الوحدة", company_type=CompanyType.EXPLORATION
         )
@@ -1456,16 +1605,16 @@ class WorkflowModuleTests(TestCase):
         transition_application(app, ApplicationStatus.UNDER_PROCESSING, self.manager)
         with self.assertRaises(PermissionDenied):
             transition_application(
-                app, ApplicationStatus.COMMITTEE_RECOMMENDATION, self.manager
+                app, ApplicationStatus.COMMITTEE_RECOMMENDATION, self.committee
             )
         transition_application(
             app,
             ApplicationStatus.COMMITTEE_RECOMMENDATION,
-            self.manager,
+            self.committee,
             recommendation=Recommendation.RECOMMENDED,
         )
         self.assertEqual(app.committee_recommendation, Recommendation.RECOMMENDED)
-        self.assertEqual(app.committee_recommended_by, self.manager)
+        self.assertEqual(app.committee_recommended_by, self.committee)
 
 
 class WorkingTimeTests(TestCase):
@@ -1710,6 +1859,10 @@ class CommitteeSlideshowTests(TestCase):
             username="cs_manager", password="x", is_staff=True
         )
         cls.manager.groups.add(Group.objects.get(name="manager"))
+        cls.committee = User.objects.create_user(
+            username="cs_committee", password="x", is_staff=True
+        )
+        cls.committee.groups.add(Group.objects.get(name="committee"))
         cls.entry = User.objects.create_user(
             username="cs_entry", password="x", is_staff=True
         )
@@ -1744,14 +1897,17 @@ class CommitteeSlideshowTests(TestCase):
         client.force_login(self.entry)
         response = client.get(self._slideshow_url())
         self.assertEqual(response.status_code, 403)
+        client.force_login(self.manager)
+        response = client.get(self._slideshow_url())
+        self.assertEqual(response.status_code, 403)
 
-    def test_manager_sees_application_and_full_agreement(self):
+    def test_committee_sees_application_and_full_agreement(self):
         app = self._under_processing()
         ApplicationField.objects.create(
             application=app, label="تعليق على الخطة", value="تنفيذ"
         )
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.get(self._slideshow_url())
         self.assertEqual(response.status_code, 200)
         html = response.content.decode("utf-8")
@@ -1764,7 +1920,7 @@ class CommitteeSlideshowTests(TestCase):
 
     def test_empty_state(self):
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.get(self._slideshow_url())
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "لا توجد طلبات قيد المعالجة حالياً")
@@ -1773,7 +1929,7 @@ class CommitteeSlideshowTests(TestCase):
         app1 = self._under_processing()
         app2 = self._under_processing()
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.post(
             self._slideshow_url(index=0),
             {
@@ -1788,7 +1944,7 @@ class CommitteeSlideshowTests(TestCase):
         self.assertEqual(app1.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
         self.assertEqual(app1.committee_recommendation, "recommended")
         self.assertEqual(app1.committee_recommendation_notes, "توافق اللجنة")
-        self.assertEqual(app1.committee_recommended_by, self.manager)
+        self.assertEqual(app1.committee_recommended_by, self.committee)
         self.assertIsNotNone(app1.committee_recommended_at)
         # auto-advance: index 0 now shows the remaining application (app2)
         response = client.get(response.url)
@@ -1800,7 +1956,7 @@ class CommitteeSlideshowTests(TestCase):
     def test_post_without_recommendation_rejected(self):
         app = self._under_processing()
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.post(
             self._slideshow_url(index=0),
             {
@@ -1818,7 +1974,7 @@ class CommitteeSlideshowTests(TestCase):
     def test_index_clamped(self):
         self._under_processing()
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.get(self._slideshow_url(index=999))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "الطلب 1 من 1")
@@ -1826,7 +1982,7 @@ class CommitteeSlideshowTests(TestCase):
     def test_non_numeric_index_defaults_to_zero(self):
         self._under_processing()
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.get(self._slideshow_url(index="abc"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "الطلب 1 من 1")
@@ -1837,7 +1993,7 @@ class CommitteeSlideshowTests(TestCase):
             agreement=self.agreement, app_type=self.work_plan
         )
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.post(
             self._slideshow_url(index=0),
             {
@@ -1855,7 +2011,7 @@ class CommitteeSlideshowTests(TestCase):
         detail = ApplicationDetail.objects.create(application=app, category="معدات", order=0)
         ApplicationDetailField.objects.create(detail=detail, label="الوزن", value="10")
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         response = client.get(self._slideshow_url())
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "معدات")
@@ -1864,7 +2020,7 @@ class CommitteeSlideshowTests(TestCase):
     def test_post_permission_denied_shows_error(self):
         app = self._under_processing()
         client = Client()
-        client.force_login(self.manager)
+        client.force_login(self.committee)
         with mock.patch.object(
             Application,
             "transition_status",
@@ -1881,6 +2037,31 @@ class CommitteeSlideshowTests(TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "ليست لديك صلاحية")
+
+    def test_post_saves_optional_committee_attachment(self):
+        import tempfile
+        from django.test import override_settings
+
+        app = self._under_processing()
+        client = Client()
+        client.force_login(self.committee)
+        upload = SimpleUploadedFile("committee_minutes.pdf", b"%PDF-1.4 minutes", content_type="application/pdf")
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            response = client.post(
+                self._slideshow_url(index=0),
+                {
+                    "app_pk": app.pk,
+                    "index": "0",
+                    "committee_recommendation": "recommended",
+                    "committee_recommendation_notes": "مرفق محضر اللجنة",
+                    "committee_attachment": upload,
+                },
+            )
+            self.assertEqual(response.status_code, 302)
+            app.refresh_from_db()
+            self.assertEqual(app.status, ApplicationStatus.COMMITTEE_RECOMMENDATION)
+            self.assertTrue(bool(app.committee_attachment))
+            self.assertIn("committee_minutes", app.committee_attachment.name)
 
 
 class ApplicationKpisCommandTests(TestCase):

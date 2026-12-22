@@ -219,6 +219,12 @@ class Application(models.Model):
         blank=True,
     )
     committee_recommendation_notes = models.TextField("ملاحظات توصية اللجنة", blank=True)
+    committee_attachment = models.FileField(
+        "مرفق اللجنة",
+        upload_to="committee_attachments/%Y/%m/",
+        null=True,
+        blank=True,
+    )
     committee_recommended_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="مقدم توصية اللجنة",
@@ -287,7 +293,15 @@ class Application(models.Model):
     def can_transition_to(self, new_status, user):
         return can_transition(self.status, new_status, user)
 
-    def transition_status(self, new_status, user, recommendation=None, notes="", minister_decision=""):
+    def transition_status(
+        self,
+        new_status,
+        user,
+        recommendation=None,
+        notes="",
+        minister_decision="",
+        committee_attachment=None,
+    ):
         """Move the application to new_status, enforcing the role-based workflow.
 
         Raises PermissionDenied on an invalid transition, a missing permission,
@@ -302,6 +316,7 @@ class Application(models.Model):
             recommendation=recommendation,
             notes=notes,
             minister_decision=minister_decision,
+            committee_attachment=committee_attachment,
         )
 
 

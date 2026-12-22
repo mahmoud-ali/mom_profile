@@ -129,6 +129,10 @@ class CommitteeRecommendationForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 3}),
         required=False,
     )
+    committee_attachment = forms.FileField(
+        label="مرفق اللجنة",
+        required=False,
+    )
 
 
 @admin.register(Application)
@@ -313,10 +317,11 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
             # dynamic data is never rewritten here (skipping _save_dynamic
             # keeps the submitted values, attachments and details intact).
             obj.status = current_status
-            recommendation, notes, minister_decision = None, "", ""
+            recommendation, notes, minister_decision, committee_attachment = None, "", "", None
             if target == ApplicationStatus.COMMITTEE_RECOMMENDATION:
                 recommendation = form.cleaned_data.get("committee_recommendation")
                 notes = form.cleaned_data.get("committee_recommendation_notes") or ""
+                committee_attachment = form.cleaned_data.get("committee_attachment")
             elif target == ApplicationStatus.UNDERSECRETARY_RECOMMENDATION:
                 recommendation = form.cleaned_data.get("undersecretary_recommendation")
                 notes = (
@@ -330,6 +335,7 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
                 recommendation=recommendation,
                 notes=notes,
                 minister_decision=minister_decision,
+                committee_attachment=committee_attachment,
             )
             obj.save()
         # else: no transition on a frozen application -> posted edits are discarded.
@@ -517,7 +523,7 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
         current_pk = ids[index]
 
         if request.method == "POST":
-            form = CommitteeRecommendationForm(request.POST)
+            form = CommitteeRecommendationForm(request.POST, request.FILES)
             raw_pk = request.POST.get("app_pk", "")
             posted = None
             if str(raw_pk).isdigit():
@@ -531,6 +537,7 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
                         user,
                         recommendation=form.cleaned_data["committee_recommendation"],
                         notes=form.cleaned_data["committee_recommendation_notes"] or "",
+                        committee_attachment=form.cleaned_data.get("committee_attachment"),
                     )
                     # transition_application mutates the instance in memory only;
                     # persist the status + committee recommendation fields.

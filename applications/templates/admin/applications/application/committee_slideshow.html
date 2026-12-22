@@ -244,7 +244,7 @@
   <div class="slideshow-section">
     <h2>توصية اللجنة</h2>
     <div class="body">
-      <form method="post" id="committee-form" action="{% url 'admin:applications_application_committee_slideshow' %}">
+      <form method="post" enctype="multipart/form-data" id="committee-form" action="{% url 'admin:applications_application_committee_slideshow' %}">
         {% csrf_token %}
         <input type="hidden" name="app_pk" value="{{ current.pk }}">
         <input type="hidden" name="index" value="{{ index }}">
@@ -254,6 +254,11 @@
             <label for="{{ form.committee_recommendation.id_for_label }}">{{ form.committee_recommendation.label }}</label>
             {{ form.committee_recommendation }}
             {{ form.committee_recommendation.errors }}
+          </div>
+          <div class="cell half">
+            <label for="{{ form.committee_attachment.id_for_label }}">{{ form.committee_attachment.label }} (اختياري)</label>
+            {{ form.committee_attachment }}
+            {{ form.committee_attachment.errors }}
           </div>
           <div class="cell full">
             <label for="{{ form.committee_recommendation_notes.id_for_label }}">{{ form.committee_recommendation_notes.label }}</label>

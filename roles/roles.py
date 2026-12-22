@@ -11,12 +11,23 @@ from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 
-from applications.workflow import WORKFLOW_PERMISSION_CODENAMES
-
 TECHNICAL_DATA_ENTRY = "technical_data_entry"
 FINANCIAL_DATA_ENTRY = "financial_data_entry"
 LEGAL_DATA_ENTRY = "legal_data_entry"
 MANAGER = "manager"
+COMMITTEE = "committee"
+UNDERSECRETARY = "undersecretary"
+MINISTER = "minister"
+
+_READONLY_PROFILE_PERMS = {
+    "companies.company": ["view"],
+    "companies.agreement": ["view"],
+    "companies.financialposition": ["view"],
+    "companies.technicalposition": ["view"],
+    "companies.legalevent": ["view"],
+    "companies.financialevent": ["view"],
+    "companies.technicalevent": ["view"],
+}
 
 ROLE_DEFINITIONS = {
     TECHNICAL_DATA_ENTRY: {
@@ -69,14 +80,13 @@ ROLE_DEFINITIONS = {
     MANAGER: {
         "arabic_name": "مدير",
         "description": (
-            "التحكم الكامل في سير الطلبات (قيد المعالجة / توصية اللجنة / "
-            "توصية وكيل الوزارة / معتمد / مرفوض) مع إضافة وتعديل بيانات "
-            "الشركات والملفات؛ كتالوج الإجراءات للمدير فقط."
+            "مراجعة الطلبات وتحويلها إلى قيد المعالجة (مع تأكيد المسودات ومؤشرات الأداء)، "
+            "وإضافة وتعديل بيانات الشركات والملفات؛ كتالوج الإجراءات للمدير فقط."
         ),
         "company_scoped": False,
         "permissions": {
             "applications.application": [
-                "add", "change", "view", *WORKFLOW_PERMISSION_CODENAMES,
+                "add", "change", "view", "can_submit", "can_review",
             ],
             "applications.applicationtype": ["add", "change", "view"],
             "companies.company": ["add", "change", "view"],
@@ -89,6 +99,48 @@ ROLE_DEFINITIONS = {
             "companies.state": ["add", "change", "view"],
             "companies.mineral": ["add", "change", "view"],
             "companies.block": ["add", "change", "view"],
+        },
+    },
+    COMMITTEE: {
+        "arabic_name": "اللجنة",
+        "description": (
+            "الاطلاع على الطلبات قيد المعالجة وملفات الشركات (قراءة فقط)، "
+            "واستخدام العرض التقديمي للجنة لتقديم توصية اللجنة."
+        ),
+        "company_scoped": False,
+        "permissions": {
+            "applications.application": [
+                "view", "change", "can_committee_recommend",
+            ],
+            **_READONLY_PROFILE_PERMS,
+        },
+    },
+    UNDERSECRETARY: {
+        "arabic_name": "وكيل الوزارة",
+        "description": (
+            "الاطلاع على الطلبات في مرحلة توصية اللجنة وملفات الشركات (قراءة فقط)، "
+            "وتقديم توصية وكيل الوزارة."
+        ),
+        "company_scoped": False,
+        "permissions": {
+            "applications.application": [
+                "view", "change", "can_undersecretary_recommend",
+            ],
+            **_READONLY_PROFILE_PERMS,
+        },
+    },
+    MINISTER: {
+        "arabic_name": "الوزير",
+        "description": (
+            "الاطلاع على الطلبات في مرحلة توصية وكيل الوزارة وملفات الشركات (قراءة فقط)، "
+            "واتخاذ القرار النهائي (اعتماد / رفض) مع كتابة نص قرار الوزير."
+        ),
+        "company_scoped": False,
+        "permissions": {
+            "applications.application": [
+                "view", "change", "can_approve", "can_reject",
+            ],
+            **_READONLY_PROFILE_PERMS,
         },
     },
 }

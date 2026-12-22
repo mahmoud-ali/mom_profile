@@ -76,10 +76,14 @@ FINAL_DECISION_STATUSES = (ApplicationStatus.APPROVED, ApplicationStatus.REJECTE
 ENTRY_FIELD_NAMES = (
     "committee_recommendation",
     "committee_recommendation_notes",
+    "committee_attachment",
     "undersecretary_recommendation",
     "undersecretary_recommendation_notes",
     "minister_decision",
 )
+
+# Entry fields that remain optional at their entry stage.
+OPTIONAL_ENTRY_FIELD_NAMES = ("committee_attachment",)
 
 
 def is_editable(status):
@@ -135,7 +139,11 @@ def entry_fields_for(status, user):
         status == ApplicationStatus.UNDER_PROCESSING
         and ApplicationStatus.COMMITTEE_RECOMMENDATION in allowed
     ):
-        fields += ["committee_recommendation", "committee_recommendation_notes"]
+        fields += [
+            "committee_recommendation",
+            "committee_recommendation_notes",
+            "committee_attachment",
+        ]
     if (
         status == ApplicationStatus.COMMITTEE_RECOMMENDATION
         and ApplicationStatus.UNDERSECRETARY_RECOMMENDATION in allowed
@@ -160,11 +168,18 @@ def _clear_recommendations(app):
         setattr(app, f"{prefix}_recommendation_notes", "")
         setattr(app, f"{prefix}_recommended_by", None)
         setattr(app, f"{prefix}_recommended_at", None)
+    app.committee_attachment = None
     app.minister_decision = ""
 
 
 def transition_application(
-    app, new_status, user, recommendation=None, notes="", minister_decision=""
+    app,
+    new_status,
+    user,
+    recommendation=None,
+    notes="",
+    minister_decision="",
+    committee_attachment=None,
 ):
     """Move an Application to new_status, enforcing the role-based workflow.
 
@@ -208,6 +223,8 @@ def transition_application(
     elif new_status == ApplicationStatus.COMMITTEE_RECOMMENDATION:
         app.committee_recommendation = recommendation
         app.committee_recommendation_notes = notes
+        if committee_attachment is not None:
+            app.committee_attachment = committee_attachment
         app.committee_recommended_by = user
         app.committee_recommended_at = now
     elif new_status == ApplicationStatus.UNDERSECRETARY_RECOMMENDATION:
