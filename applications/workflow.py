@@ -85,6 +85,15 @@ ENTRY_FIELD_NAMES = (
 # Entry fields that remain optional at their entry stage.
 OPTIONAL_ENTRY_FIELD_NAMES = ("committee_attachment",)
 
+# Statuses before the undersecretary recommendation is submitted (allows
+# superusers/admins to attach or update the committee attachment until then).
+PRE_UNDERSECRETARY_STATUSES = (
+    ApplicationStatus.DRAFT,
+    ApplicationStatus.SUBMITTED,
+    ApplicationStatus.UNDER_PROCESSING,
+    ApplicationStatus.COMMITTEE_RECOMMENDATION,
+)
+
 
 def is_editable(status):
     """Application data may only be changed while the application is a draft."""
@@ -129,6 +138,27 @@ def can_transition(status, new_status, user):
     return new_status in allowed_next_statuses_for(status, user)
 
 
+def can_edit_committee_attachment(status, user):
+    """Return True when `user` may upload/replace `committee_attachment`.
+
+    - Superusers (admin) may add/update it at any stage before the
+      undersecretary's recommendation (DRAFT through COMMITTEE_RECOMMENDATION).
+    - Users allowed to submit the committee recommendation (the committee role)
+      may add/update it during UNDER_PROCESSING.
+    """
+    if status is None or user is None or not user.is_authenticated:
+        return False
+    if user.is_superuser and status in PRE_UNDERSECRETARY_STATUSES:
+        return True
+    if (
+        status == ApplicationStatus.UNDER_PROCESSING
+        and ApplicationStatus.COMMITTEE_RECOMMENDATION
+        in allowed_next_statuses_for(status, user)
+    ):
+        return True
+    return False
+
+
 def entry_fields_for(status, user):
     """Workflow data fields that must be entered now, based on the current
     status and the user's allowed moves. Anything else is hidden (shown only
@@ -142,8 +172,9 @@ def entry_fields_for(status, user):
         fields += [
             "committee_recommendation",
             "committee_recommendation_notes",
-            "committee_attachment",
         ]
+    if can_edit_committee_attachment(status, user):
+        fields.append("committee_attachment")
     if (
         status == ApplicationStatus.COMMITTEE_RECOMMENDATION
         and ApplicationStatus.UNDERSECRETARY_RECOMMENDATION in allowed
@@ -223,7 +254,9 @@ def transition_application(
     elif new_status == ApplicationStatus.COMMITTEE_RECOMMENDATION:
         app.committee_recommendation = recommendation
         app.committee_recommendation_notes = notes
-        if committee_attachment is not None:
+        if committee_attachment is False:
+            app.committee_attachment = None
+        elif committee_attachment:
             app.committee_attachment = committee_attachment
         app.committee_recommended_by = user
         app.committee_recommended_at = now

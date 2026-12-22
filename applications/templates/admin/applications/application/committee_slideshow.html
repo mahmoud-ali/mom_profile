@@ -90,7 +90,7 @@
         </table>
       {% endif %}
 
-      {% if attachments %}
+      {% if attachments or current.committee_attachment %}
         <h3>المرفقات</h3>
         <ul>
           {% for attachment in attachments %}
@@ -102,6 +102,12 @@
               {% else %}—{% endif %}
             </li>
           {% endfor %}
+          {% if current.committee_attachment %}
+            <li>
+              <strong>مرفق اللجنة:</strong>
+              <a href="{{ current.committee_attachment.url }}" target="_blank" rel="noopener">{{ current.committee_attachment.name }}</a>
+            </li>
+          {% endif %}
         </ul>
       {% endif %}
 
@@ -257,6 +263,12 @@
           </div>
           <div class="cell half">
             <label for="{{ form.committee_attachment.id_for_label }}">{{ form.committee_attachment.label }} (اختياري)</label>
+            {% if current.committee_attachment %}
+              <div style="margin-bottom:4px">
+                الملف الحالي:
+                <a href="{{ current.committee_attachment.url }}" target="_blank" rel="noopener">{{ current.committee_attachment.name }}</a>
+              </div>
+            {% endif %}
             {{ form.committee_attachment }}
             {{ form.committee_attachment.errors }}
           </div>

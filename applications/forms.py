@@ -13,6 +13,7 @@ from .workflow import (
     ENTRY_FIELD_NAMES,
     FINAL_DECISION_STATUSES,
     OPTIONAL_ENTRY_FIELD_NAMES,
+    can_edit_committee_attachment,
     entry_fields_for,
 )
 
@@ -183,11 +184,18 @@ def build_application_form(app_type, instance=None):
         # disabled so their stored values are never wiped on save.
         status = self.instance.status if (self.instance and self.instance.pk) else None
         entry_fields = set(entry_fields_for(status, user))
+        saving_attachment_only = bool(
+            self.data
+            and self.data.get("_save_committee_attachment")
+            and can_edit_committee_attachment(status, user)
+        )
         for name in ENTRY_FIELD_NAMES:
             visible = name in entry_fields
             self.fields[name].disabled = not visible
             self.fields[name].required = (
-                visible and name not in OPTIONAL_ENTRY_FIELD_NAMES
+                False
+                if saving_attachment_only
+                else (visible and name not in OPTIONAL_ENTRY_FIELD_NAMES)
             )
         # Restrict the type list to the agreement's company type AND contract type.
         agreement = None
@@ -235,6 +243,12 @@ def build_application_form(app_type, instance=None):
         # Explicit superclass call: `super()` has no __class__ cell in this
         # dynamically built class closure.
         cleaned = forms.ModelForm.clean(self)
+        status = self.instance.status if (self.instance and self.instance.pk) else None
+        user = getattr(self, "current_user", None)
+        if self.data.get("_save_committee_attachment") and can_edit_committee_attachment(
+            status, user
+        ):
+            return cleaned
         # The status field carries the current status; the intended move comes
         # from the transition button (`_transition_to`) when one was clicked.
         target = self.data.get("_transition_to") or cleaned.get("status")

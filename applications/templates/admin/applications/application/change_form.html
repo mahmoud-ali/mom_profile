@@ -3,7 +3,7 @@
 
 {% block after_field_sets %}
   {{ block.super }}
-  {% if dynamic_fields or attachment_fields or detail_rows %}
+  {% if dynamic_fields or attachment_fields or detail_rows or committee_attachment %}
   <fieldset class="module aligned">
     <h2>استمارة الطلب — {{ app_type.arabic_name }}</h2>
 
@@ -51,7 +51,7 @@
       {% endif %}
     {% endif %}
 
-    {% if attachment_fields %}
+    {% if attachment_fields or committee_attachment %}
       <h3>المرفقات</h3>
       <div class="form-row dyn-field-grid" style="display:flex;flex-wrap:wrap;gap:10px 2%;align-items:flex-start">
         {% for label, name in attachment_fields %}
@@ -72,6 +72,15 @@
             {% endwith %}
           </div>
         {% endfor %}
+        {% if committee_attachment %}
+          <div class="fieldBox" style="box-sizing:border-box;width:100%">
+            <label>مرفق اللجنة:</label>
+            <div style="margin-bottom:4px">
+              الملف الحالي:
+              <a href="{{ committee_attachment.url }}" target="_blank" rel="noopener">{{ committee_attachment.name }}</a>
+            </div>
+          </div>
+        {% endif %}
       </div>
     {% endif %}
 
@@ -107,7 +116,7 @@
 
 {% block submit_buttons_bottom %}
   {% if show_save_buttons %}{{ block.super }}{% endif %}
-  {% if transition_buttons %}
+  {% if transition_buttons or show_save_committee_attachment %}
     <div class="submit-row" style="margin-top:6px">
       <span style="float:right;padding:8px 12px;line-height:32px;font-weight:bold">تنفيذ إجراء:</span>
       {% for value, label in transition_buttons %}
@@ -116,6 +125,12 @@
           {{ label }}
         </button>
       {% endfor %}
+      {% if show_save_committee_attachment %}
+        <button type="submit" name="_save_committee_attachment" value="1"
+                style="float:right;margin:0 4px;padding:8px 16px;border:1px solid #417690;border-radius:4px;background:#fff;color:#417690;cursor:pointer;font-weight:bold">
+          حفظ مرفق اللجنة
+        </button>
+      {% endif %}
     </div>
   {% endif %}
 {% endblock %}

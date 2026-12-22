@@ -32,6 +32,7 @@ from .workflow import (
     ApplicationStatus,
     FINAL_DECISION_STATUSES,
     Recommendation,
+    can_edit_committee_attachment,
     entry_fields_for,
     is_editable,
 )
@@ -312,16 +313,35 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
                 obj.transition_status(target, request.user)
             obj.save()
             self._save_dynamic(obj, form)
+        elif (
+            request.POST.get("_save_committee_attachment")
+            and can_edit_committee_attachment(current_status, request.user)
+        ):
+            # Save only the committee attachment on a frozen pre-undersecretary
+            # application without advancing status or altering frozen fields.
+            db_obj = Application.objects.get(pk=obj.pk)
+            uploaded = form.cleaned_data.get("committee_attachment")
+            db_obj.committee_attachment = None if uploaded is False else uploaded
+            db_obj.save(update_fields=["committee_attachment", "updated_at"])
+            obj.committee_attachment = db_obj.committee_attachment
         elif target != current_status:
             # Frozen application: only a real status move may persist — the
             # dynamic data is never rewritten here (skipping _save_dynamic
             # keeps the submitted values, attachments and details intact).
             obj.status = current_status
             recommendation, notes, minister_decision, committee_attachment = None, "", "", None
+            if (
+                can_edit_committee_attachment(current_status, request.user)
+                and "committee_attachment" in form.changed_data
+            ):
+                uploaded = form.cleaned_data.get("committee_attachment")
+                obj.committee_attachment = None if uploaded is False else uploaded
+                committee_attachment = uploaded
             if target == ApplicationStatus.COMMITTEE_RECOMMENDATION:
                 recommendation = form.cleaned_data.get("committee_recommendation")
                 notes = form.cleaned_data.get("committee_recommendation_notes") or ""
-                committee_attachment = form.cleaned_data.get("committee_attachment")
+                if committee_attachment is None:
+                    committee_attachment = form.cleaned_data.get("committee_attachment")
             elif target == ApplicationStatus.UNDERSECRETARY_RECOMMENDATION:
                 recommendation = form.cleaned_data.get("undersecretary_recommendation")
                 notes = (
@@ -379,6 +399,13 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
         context["show_save_buttons"] = add or (
             obj is not None and obj.status == ApplicationStatus.DRAFT
         )
+        context["show_save_committee_attachment"] = bool(
+            change
+            and obj is not None
+            and request.user.is_superuser
+            and not is_editable(obj.status)
+            and can_edit_committee_attachment(obj.status, request.user)
+        )
         if obj is not None:
             form = context["adminform"].form
             at = obj.app_type
@@ -417,6 +444,9 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
                 int(layout.get("attachment_columns", 1) or 1), 1
             )
             context["existing_attachments"] = {a.label: a for a in obj.attachments.all()}
+            context["committee_attachment"] = (
+                obj.committee_attachment if obj.committee_attachment else None
+            )
             context["detail_rows"] = []
             row_keys = sorted({int(k.split("_")[1]) for k in form.fields if k.startswith("dt_")})
             for row in row_keys:
@@ -448,6 +478,14 @@ class ApplicationAdmin(CompanyTypeScopedAdminMixin, admin.ModelAdmin):
         # After creating the draft header, go to the change page to fill the form.
         url = reverse("admin:applications_application_change", args=[obj.pk])
         return HttpResponseRedirect(url)
+
+    def response_change(self, request, obj):
+        if request.POST.get("_save_committee_attachment") and can_edit_committee_attachment(
+            obj.status, request.user
+        ):
+            messages.success(request, "تم حفظ مرفق اللجنة بنجاح.")
+            return HttpResponseRedirect(request.path)
+        return super().response_change(request, obj)
 
     # ------------------------------------------------------- transition KPIs
 
